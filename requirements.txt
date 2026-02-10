@@ -1,0 +1,26 @@
+# Web framework
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+python-multipart==0.0.6
+aiofiles==23.2.1
+
+# Video processing
+yt-dlp
+
+# Audio transcription
+faster-whisper>=1.1.0
+
+
+# For Hugging Face Inference API (no local models needed)
+requests==2.31.0
+huggingface-hub>=0.20.0
+# Utilities
+python-dotenv==1.0.0
+
+langchain
+langchain-community
+langchain-core
+langgraph
+
+faiss-cpu
+pypdf
