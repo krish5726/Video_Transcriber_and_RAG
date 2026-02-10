@@ -15,7 +15,7 @@ class Summarizer:
         self.hf_token = os.getenv("HUGGINGFACE_API_TOKEN", "")
         
         # API endpoints (serverless inference)
-        self.summarization_api = "https://api-inference.huggingface.co/models/facebook/bart-large-cnn"
+        self.summarization_api = "https://router.huggingface.co/hf-inference/models/facebook/bart-large-cnn"
         
         # Headers for API requests
         self.headers = {"Authorization": f"Bearer {self.hf_token}"} if self.hf_token else {}
