@@ -12,6 +12,8 @@ import aiofiles
 import uuid
 import json
 import re
+from dotenv import load_dotenv
+load_dotenv()
 
 from video_processor import VideoProcessor
 from transcriber import Transcriber
@@ -20,7 +22,10 @@ from translator import Translator
 from rag import RAGEngine
 from chat_memory import save_message, get_history, get_recent_messages, clear_history
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="AI Video Transcriber", version="1.0.0")
