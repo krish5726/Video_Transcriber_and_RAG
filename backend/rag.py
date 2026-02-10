@@ -1,15 +1,3 @@
-"""
-rag.py – RAG engine for Video Transcriber
-==========================================
-Builds a per-task FAISS vector store from the saved transcript markdown,
-then answers natural-language questions using retrieved context + an LLM.
-
-Usage (from main.py):
-    from rag import RAGEngine
-    engine = RAGEngine(transcript_text)
-    answer = await engine.ask(question, chat_history)
-"""
-
 from __future__ import annotations
 
 import logging
@@ -19,40 +7,43 @@ from typing import List, Dict
 from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from langchain_community.embeddings import HuggingFaceInferenceAPIEmbeddings
-from langchain_community.llms import HuggingFaceEndpoint
+from langchain_huggingface import HuggingFaceEndpointEmbeddings
+from langchain_huggingface import HuggingFaceEndpoint
+from langchain_huggingface import ChatHuggingFace
 
 logger = logging.getLogger(__name__)
 
 HF_TOKEN: str = os.getenv("HUGGINGFACE_API_TOKEN", "")
 
-# ── Module-level singletons (shared across all engine instances) ──────────
-
-_embeddings: HuggingFaceInferenceAPIEmbeddings | None = None
+_embeddings: HuggingFaceEndpointEmbeddings | None = None
 _llm: HuggingFaceEndpoint | None = None
 
 
-def _get_embeddings() -> HuggingFaceInferenceAPIEmbeddings:
+def _get_embeddings():
     global _embeddings
     if _embeddings is None:
         logger.info("Initialising HuggingFace embeddings model…")
-        _embeddings = HuggingFaceInferenceAPIEmbeddings(
-            api_key=HF_TOKEN,
-            model_name="sentence-transformers/all-MiniLM-L6-v2",
+        _embeddings = HuggingFaceEndpointEmbeddings(
+            model="BAAI/bge-base-en-v1.5",
+            huggingfacehub_api_token=HF_TOKEN,
         )
     return _embeddings
 
 
-def _get_llm() -> HuggingFaceEndpoint:
+def _get_llm():
     global _llm
     if _llm is None:
-        logger.info("Initialising HuggingFace LLM (zephyr-7b-beta)…")
-        _llm = HuggingFaceEndpoint(
-            repo_id="HuggingFaceH4/zephyr-7b-beta",
+        logger.info("Initialising HuggingFace LLM (Qwen chat)…")
+
+        base_llm = HuggingFaceEndpoint(
+            repo_id="Qwen/Qwen3-Coder-Next",
             huggingfacehub_api_token=HF_TOKEN,
-            temperature=0.3,
+            temperature=0.5,
             max_new_tokens=512,
         )
+
+        _llm = ChatHuggingFace(llm=base_llm)
+
     return _llm
 
 
@@ -86,7 +77,7 @@ class RAGEngine:
 
         self._top_k = top_k
         self._retriever = self._build_retriever(transcript_text, chunk_size, chunk_overlap)
-        logger.info("RAGEngine ready (top_k=%d)", top_k)
+        logger.info("RAGEngine ready (top_k=%d, transcript_length=%d)", top_k, len(transcript_text))
 
     # ── Private helpers ───────────────────────────────────────────────────
 
@@ -103,6 +94,8 @@ class RAGEngine:
         )
         chunks: List[Document] = splitter.create_documents([text])
         logger.info("Transcript split into %d chunks", len(chunks))
+        if chunks:
+            logger.debug("First chunk preview: %s...", chunks[0].page_content[:200])
 
         db = FAISS.from_documents(
             documents=chunks,
@@ -126,13 +119,19 @@ class RAGEngine:
             history_text = "\n".join(lines) + "\n\n"
 
         return (
-            "You are a helpful assistant that answers questions ONLY based on the "
-            "provided video transcript context. If the answer is not found in the "
-            "context, say 'I could not find that information in the transcript.'\n\n"
+            "You are a helpful AI assistant that answers questions about video transcripts. "
+            "Use the context provided below to answer the user's question.\n\n"
+            "IMPORTANT RULES:\n"
+            "- Answer based on the context provided\n"
+            "- Be specific and cite relevant details from the context\n"
+            "- If the context clearly contains the answer, provide it\n"
+            "- Only say you cannot find information if it's truly absent from the context\n"
+            "- Be helpful and informative\n\n"
             f"{history_text}"
-            f"Context:\n{context}\n\n"
-            f"Question: {question}\n\n"
-            "Answer:"
+            f"=== VIDEO TRANSCRIPT CONTEXT ===\n{context}\n"
+            f"=== END CONTEXT ===\n\n"
+            f"User Question: {question}\n\n"
+            "Please provide a helpful answer based on the context above:\n"
         )
 
     # ── Public API ────────────────────────────────────────────────────────
@@ -161,24 +160,48 @@ class RAGEngine:
         history = chat_history or []
 
         # 1. Retrieve
+        logger.info("Processing question: %s", question)
         try:
-            docs = self._retriever.get_relevant_documents(question)
+            docs = await self._retriever.ainvoke(question)
+            logger.info("Retrieved %d document chunks", len(docs))
         except Exception as exc:
-            logger.error("Retrieval failed: %s", exc)
+            logger.error("Retrieval failed: %s", exc, exc_info=True)
             raise RuntimeError(f"Retrieval error: {exc}") from exc
 
+        if not docs:
+            logger.warning("No documents retrieved for question")
+            return "I couldn't retrieve any relevant information from the transcript. Please try rephrasing your question."
+
         context = "\n\n".join(doc.page_content for doc in docs)
+        logger.debug("Context length: %d chars", len(context))
+        logger.debug("Context preview: %s...", context[:200])
 
         # 2. Generate
         prompt = self._build_prompt(question, context, history)
+        logger.debug("Prompt length: %d chars", len(prompt))
+        
         try:
-            raw_answer: str = _get_llm().invoke(prompt)
+            logger.info("Calling LLM...")
+            raw_answer: str = _get_llm().invoke(prompt).content
+            logger.info("LLM response received (length: %d)", len(raw_answer))
+            logger.debug("Raw answer: %s", raw_answer[:200])
         except Exception as exc:
-            logger.error("LLM generation failed: %s", exc)
+            logger.error("LLM generation failed: %s", exc, exc_info=True)
             raise RuntimeError(f"LLM error: {exc}") from exc
 
-        # Trim anything before "Answer:" if the model echoes the prompt
-        if "Answer:" in raw_answer:
-            raw_answer = raw_answer.split("Answer:")[-1]
+        # Trim anything before "Answer:" or similar markers if the model echoes the prompt
+        for marker in ["Please provide a helpful answer", "Answer:", "ANSWER:", "A:"]:
+            if marker in raw_answer:
+                parts = raw_answer.split(marker)
+                if len(parts) > 1:
+                    raw_answer = parts[-1]
+                    break
 
-        return raw_answer.strip()
+        answer = raw_answer.strip()
+        
+        if not answer or len(answer) < 3:
+            logger.warning("Generated answer is too short or empty")
+            return "I'm sorry, I couldn't generate a proper answer. Please try asking your question differently."
+        
+        logger.info("Successfully generated answer (length: %d)", len(answer))
+        return answer
