@@ -4,7 +4,7 @@
 
 ## Features
 
-- 🎥 Download and transcribe videos from YouTube, TikTok, Bilibili, etc.
+- 🎥 Download and transcribe videos from YouTube, TikTok, Instagram, etc.
 - 🗣️ Automatic speech-to-text using Whisper
 - 📝 AI-powered summarization using Hugging Face API
 - 🌐 Multi-language support
@@ -19,7 +19,6 @@
 pip install -r requirements.txt
 ```
 
-**Installation size:** ~50 MB (no AI models downloaded!)
 
 ### 2. Optional: Get Hugging Face Token
 
@@ -56,7 +55,7 @@ User → FastAPI Backend → HF Inference API → Response
 - **Video Download**: yt-dlp
 - **Transcription**: Faster-Whisper (runs locally, ~500MB)
 - **Summarization**: Hugging Face API (cloud, no download)
-- **Translation**: Disabled (to avoid API costs)
+
 
 ### API Usage
 
@@ -121,21 +120,10 @@ Video_Transcriber/
 │   └── app.js              # Frontend logic
 ├── requirements.txt        # Python dependencies
 ├── start.py               # Startup script
-└── .env.example           # Environment template
+└── .env                   # Environment template
 ```
 
 ## Troubleshooting
-
-### "Model is loading" message
-
-This is normal on the first request. The HF API needs to load the model into memory. Wait 20-30 seconds and it will complete.
-
-### Rate limit exceeded
-
-**Solutions:**
-1. Get a free HF token (30,000 requests/month)
-2. Wait for the limit to reset (daily/monthly)
-3. Use a different API service (see alternatives below)
 
 ### FFmpeg not found
 
@@ -144,35 +132,5 @@ Install FFmpeg:
 - **Ubuntu**: `sudo apt install ffmpeg`
 - **Windows**: Download from https://ffmpeg.org/download.html
 
-## Alternatives
-
-If you need more requests or better performance:
-
-### 1. Groq (Recommended for heavy use)
-- **Free**: 14,400 requests/day
-- **Faster**: ~1 second per summary
-- **Better quality**: Uses Llama 3
-- Setup: See `COMPARISON.md`
-
-### 2. Together.ai
-- **$25 free credits** (~125,000 requests)
-- **Great quality**: Llama 3, Mixtral
-- Setup: See `COMPARISON.md`
-
-### 3. Local Models
-- **Unlimited**: No rate limits
-- **Offline**: Works without internet
-- **Storage**: Requires ~2GB disk space
-- Setup: Change `requirements.txt` to include `transformers` and `torch`
-
-## Performance
-
-| Metric | Value |
-|--------|-------|
-| Video Download | 30s - 2min |
-| Transcription | 1-5min |
-| Summarization (first) | 20-30s |
-| Summarization (after) | 3-5s |
-| Total (5min video) | ~3-7min |
 
 
